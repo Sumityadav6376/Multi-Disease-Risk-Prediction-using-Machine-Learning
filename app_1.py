@@ -21,6 +21,23 @@ import streamlit as st
 
 MODELS_DIR = "models"
 
+
+def sanitize_feature_names(columns):
+    """Must exactly mirror analysis.py's sanitize_feature_names. Column names
+    from OneHotEncoder can contain '<', '>', '[', ']' (e.g. from age_group
+    bins like '<30'), which XGBoost rejects -- so training sanitizes them
+    before fitting. We have to apply the same sanitization here before
+    reindexing to bundle['feature_list'], or the names won't match what the
+    model was actually fit on."""
+    return (
+        pd.Index(columns)
+        .astype(str)
+        .str.replace("[", "_", regex=False)
+        .str.replace("]", "_", regex=False)
+        .str.replace("<", "lt_", regex=False)
+        .str.replace(">", "gt_", regex=False)
+    )
+
 st.set_page_config(page_title="Multi-Disease Risk Predictor", page_icon="🩺", layout="centered")
 
 
@@ -110,9 +127,10 @@ def predict_risk(bundle, raw_row_df, disease_name):
         ohe_df = pd.DataFrame(index=engineered.index)
 
     X = pd.concat([numeric_part, passthrough_part, ohe_df], axis=1)
+    X.columns = sanitize_feature_names(X.columns)  # match training-time column names
     X = X.reindex(columns=bundle["feature_list"], fill_value=0)  # exact training column order
 
-    X_scaled = bundle["scaler"].transform(X)
+    X_scaled = pd.DataFrame(bundle["scaler"].transform(X), columns=X.columns, index=X.index)
     proba = bundle["model"].predict_proba(X_scaled)[:, 1][0]
     return float(proba)
 
